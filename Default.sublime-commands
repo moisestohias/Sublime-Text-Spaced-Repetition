@@ -1,0 +1,10 @@
+[
+    {
+        "caption": "Spaced Repetition: Start Review",
+        "command": "sr_practice_deck"
+    },
+    {
+        "caption": "Spaced Repetition: List Decks",
+        "command": "sr_list_decks"
+    }
+]
