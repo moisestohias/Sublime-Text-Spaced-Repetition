@@ -1,10 +1,42 @@
 import sublime, sublime_plugin, os, re
 from datetime import date, timedelta
-import html
 import markdown
 
-filler = " "*120
-max_width = 1200
+def settings():
+    return sublime.load_settings('SpacedRepetition.sublime-settings')
+
+def popup_limits(view):
+    w, h = view.viewport_extent()
+    s = settings()
+    pw = min(max(float(s.get('popup_width_percent', 94)), 25.0), 100.0)
+    ph = min(max(float(s.get('popup_height_percent', 88)), 25.0), 100.0)
+    return max(int(w * pw / 100.0), 400), max(int(h * ph / 100.0), 200)
+
+def popup_location(view, mw, mh):
+    vx, vy = view.viewport_position()
+    vw, vh = view.viewport_extent()
+    lh = view.line_height() or 16.0
+    target_x = vx + max(0.0, (vw - mw) / 2.0)
+    target_y = vy + max(0.0, (vh - mh) / 2.0 - lh)
+
+    best_pt = view.layout_to_text((target_x, target_y))
+    best_dx = abs(view.text_to_layout(best_pt)[0] - target_x)
+    if best_dx <= lh:
+        return best_pt
+
+    # If the target line is blank or short, check nearby lines for one that reaches target_x
+    max_y = vy + max(vh * 0.4, lh * 4)
+    for step in (1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8):
+        y = target_y + step * lh
+        if y < vy or y > min(max_y, vy + vh - lh):
+            continue
+        pt = view.layout_to_text((target_x, y))
+        dx = abs(view.text_to_layout(pt)[0] - target_x)
+        if dx < best_dx:
+            best_pt, best_dx = pt, dx
+            if best_dx <= lh:
+                break
+    return best_pt
 
 def find_decks(window):
     roots = window.folders()
@@ -146,12 +178,103 @@ def is_due(card):
     except:
         return True
 
-def _escape(s):
-    return html.escape(s)
-
 def _md_to_html(s):
-    md = markdown.Markdown(output_format='html')
+    try:
+        md = markdown.Markdown(extensions=['fenced_code'], output_format='html')
+    except Exception:
+        md = markdown.Markdown(output_format='html')
     return md.convert(s)
+
+_SPACER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
+
+_POPUP_CSS = """
+html, body {
+    margin: 0;
+    padding: 0;
+    font-family: system;
+}
+.card {
+    padding: 20px 24px;
+    border: 1px solid color(var(--foreground) alpha(0.2));
+    border-radius: 6px;
+}
+.spacer {
+    line-height: 1px;
+    font-size: 1px;
+    margin: 0;
+    padding: 0;
+}
+.question {
+    margin-bottom: 16px;
+}
+.answer {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid color(var(--foreground) alpha(0.15));
+    margin-bottom: 16px;
+}
+p {
+    margin: 0 0 8px 0;
+}
+pre {
+    display: block;
+    white-space: pre-wrap;
+    padding: 8px 10px;
+    margin: 8px 0;
+    border-radius: 4px;
+    background-color: color(var(--foreground) alpha(0.07));
+}
+code {
+    font-family: monospace;
+}
+.actions {
+    margin-top: 16px;
+    padding: 10px 0;
+    text-align: center;
+}
+a.btn {
+    padding: 7px 16px;
+    border-radius: 4px;
+    text-decoration: none;
+    font-weight: bold;
+    color: #ffffff;
+}
+a.btn-show { background-color: #4CAF50; }
+a.btn-easy { background-color: #4CAF50; }
+a.btn-good { background-color: #2196F3; }
+a.btn-hard { background-color: #f44336; }
+"""
+
+def _render_popup(mw, question_html, answer_html=None):
+    spacer_w = max(mw - 56, 300)
+    spacer = '<div class="spacer"><img src="%s" width="%d" height="1"></div>' % (_SPACER_PNG, spacer_w)
+    if answer_html is None:
+        body = (
+            spacer
+            + '<div class="question">' + question_html + '</div>'
+            + '<div class="actions">'
+            + '<a class="btn btn-show" href="show">Show Answer</a>'
+            + '</div>'
+        )
+    else:
+        body = (
+            spacer
+            + '<div class="question">' + question_html + '</div>'
+            + '<div class="answer">' + answer_html + '</div>'
+            + '<div class="actions">'
+            + '<a class="btn btn-easy" href="rate:easy">Easy</a>'
+            + '&nbsp;&nbsp;'
+            + '<a class="btn btn-good" href="rate:good">Good</a>'
+            + '&nbsp;&nbsp;'
+            + '<a class="btn btn-hard" href="rate:hard">Hard</a>'
+            + '</div>'
+        )
+    return (
+        '<body id="spaced-repetition">'
+        '<style>' + _POPUP_CSS + '</style>'
+        '<div class="card">' + body + '</div>'
+        '</body>'
+    )
 
 class SrListDecksCommand(sublime_plugin.WindowCommand):
     def run(self):
@@ -198,18 +321,18 @@ class SrPracticeDeckCommand(sublime_plugin.WindowCommand):
             return
         card = self.cards[self.index]
         q_html = _md_to_html(card['question'])
-        html_content = '''
-        <body>
-            <div style="padding: 20px; border: 1px solid #ddd; border-radius: 5px;">
-                <div style="margin-bottom: 20px;">{}</div>
-                {}
-                <div style="text-align: center;">
-                    <a href="show" style="background-color: #4CAF50; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px;">Show Answer</a>
-                </div>
-            </div>
-        </body>
-        '''.format(q_html, filler)
-        self.view.show_popup(html_content, on_navigate=self.on_nav, max_width=max_width)
+        self._show(q_html)
+
+    def _show(self, q_html, a_html=None):
+        mw, mh = popup_limits(self.view)
+        html_content = _render_popup(mw, q_html, a_html)
+        self.view.show_popup(
+            html_content,
+            location=popup_location(self.view, mw, mh),
+            on_navigate=self.on_nav,
+            max_width=mw,
+            max_height=mh
+        )
 
     def on_nav(self, href):
         if href == 'show':
@@ -222,21 +345,7 @@ class SrPracticeDeckCommand(sublime_plugin.WindowCommand):
         card = self.cards[self.index]
         q_html = _md_to_html(card['question'])
         a_html = _md_to_html(card['answer'])
-        html_content = '''
-        <body>
-            <div style="padding: 20px; border: 1px solid #ddd; border-radius: 5px;">
-                <div style="margin-bottom: 20px;">{}</div>
-                <div style="margin-bottom: 20px;">{}</div>
-                {}
-                <div style="display: flex; justify-content: space-between; text-align: center;">
-                    <a href="rate:easy" style="background-color: #4CAF50; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px;">Easy</a>
-                    <a href="rate:good" style="background-color: #2196F3; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px;">Good</a>
-                    <a href="rate:hard" style="background-color: #f44336; color: white; padding: 8px 16px; text-decoration: none; border-radius: 4px;">Hard</a>
-                </div>
-            </div>
-        </body>
-        '''.format(q_html, a_html, filler)
-        self.view.show_popup(html_content, on_navigate=self.on_nav, max_width=max_width)
+        self._show(q_html, a_html)
 
     def rate_and_continue(self, rating):
         card = self.cards[self.index]

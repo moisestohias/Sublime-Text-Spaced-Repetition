@@ -32,6 +32,21 @@ No keybindings ship with the plugin. Command names for your own `.sublime-keymap
 | `sr_list_decks` | Spaced Repetition: List Decks |
 | `sr_practice_deck` | Spaced Repetition: Start Review |
 
+The review popup is anchored to the top of the visible region rather than the caret, so it stays put where the editor view starts instead of jumping to your cursor. It spans 94% of the editor width by default.
+
+Note that Sublime Text popups are text-anchored by design: scrolling the buffer while a card is open scrolls the popup with the text. Close and reopen the card (or rate it) to re-anchor it to the top of the view.
+
+## Settings
+
+`SpacedRepetition.sublime-settings` (`Preferences → Package Settings → Spaced Repetition`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `popup_width_percent` | `94` | Popup width as a percentage of the editor viewport |
+| `popup_height_percent` | `88` | Popup height as a percentage of the editor viewport |
+
+The popup scales with the window. Values are clamped to 25–100, so neither can collapse the card. Long cards scroll inside the popup; long lines and fenced code blocks wrap instead of forcing horizontal scrolling. Set `popup_width_percent` to `100` for a full-bleed card if the 6% gap on the right bothers you — Sublime controls popup x-position, the plugin only controls width.
+
 ## Deck format
 
 Deck filename must end with `flashcards.md`. Cards are separated by **blank lines**. A line containing only `?` separates the question from the answer. The optional schedule comment goes last.

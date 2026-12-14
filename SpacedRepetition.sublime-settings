@@ -1,0 +1,6 @@
+{
+	// Popup size as a percentage of the current editor viewport.
+	// The flashcard popup grows with the window; long cards scroll inside it.
+	"popup_width_percent": 94,
+	"popup_height_percent": 88
+}
